@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cag</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#21262d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#2f81f7;--green:#238636;--red:#da3633}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.55}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 14px;cursor:pointer;font-size:14px}
+button:hover{background:#30363d}
+button.primary{background:var(--green);border-color:#2ea043}
+button.danger{background:var(--red);border-color:#f85149}
+button.small{padding:3px 10px;font-size:12px}
+input,textarea,select{background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:14px;width:100%;font-family:inherit}
+textarea{resize:vertical;min-height:60px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px}
+.muted{color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.mt{margin-top:14px}.mt8{margin-top:8px}.mb{margin-bottom:14px}
+.avatar{border-radius:50%;object-fit:cover;background:#30363d;flex-shrink:0}
+.letter{border-radius:50%;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--text);flex-shrink:0;border:1px solid var(--border)}
+.grid2{display:grid;gap:16px}
+@media(min-width:920px){.grid2{grid-template-columns:280px 1fr}}
+.nav a{display:block;padding:7px 10px;border-radius:6px;color:var(--text);margin:2px 0}
+.nav a:hover{background:var(--panel2);text-decoration:none}
+.nav a.on{background:var(--panel2);font-weight:600}
+.nav a.active-site{background:rgba(47,129,247,.15)}
+.fx-fade{animation:fade .9s ease}
+@keyframes fade{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.fx-shadow{box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.fx-pulse{animation:pulse 2.2s ease infinite}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+#overlay{position:fixed;inset:0;background:rgba(1,4,9,.8);display:none;align-items:center;justify-content:center;z-index:100;padding:16px}
+#overlay.show{display:flex}
+#overlay .box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:20px;max-width:520px;width:100%;max-height:80vh;overflow:auto}
+.site-stage{padding:24px;border-radius:8px;overflow:hidden}
+.block-editor{border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px;background:var(--panel)}
+.blk{margin:8px 0}
+.searchpop{position:absolute;top:44px;left:0;right:0;background:var(--panel);border:1px solid var(--border);border-radius:8px;z-index:50;max-height:320px;overflow:auto;display:none}
+.searchpop.show{display:block}
+.searchpop a{display:block;padding:8px 12px;color:var(--text)}
+.searchpop a:hover{background:var(--panel2);text-decoration:none}
+.filethumb{max-width:100%;border-radius:6px;border:1px solid var(--border)}
+hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0}
+.pill{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:20px;padding:2px 10px;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="overlay"><div class="box" id="ovbox"></div></div>
+<script>
+// ---------- база ----------
+const DB_KEY='cag_db_v3';
+let db;
+try{db=JSON.parse(localStorage.getItem(DB_KEY))||{}}catch(e){db={}}
+db.users=db.users||[];db.sites=db.sites||[];db.communities=db.communities||[];db.support=db.support||[];db.comments=db.comments||[];db.session=db.session||null;
+const save=()=>localStorage.setItem(DB_KEY,JSON.stringify(db));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const esc=t=>(t||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const me=()=>db.users.find(u=>u.username===db.session)||null;
+const userBy=u=>db.users.find(x=>x.username===u)||null;
+const fmt=t=>new Date(t).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+
+function copyText(t){
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);}
+  else{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+  toast('Скопировано');
+}
+function toast(msg){
+  const el=document.createElement('div');el.textContent=msg;
+  el.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#238636;color:#fff;padding:8px 18px;border-radius:8px;z-index:200';
+  document.body.appendChild(el);setTimeout(()=>el.remove(),1800);
+}
+function openModal(title,html){
+  const ov=document.getElementById('overlay');
+  document.getElementById('ovbox').innerHTML='<div class="row mb"><b style="font-size:17px">'+esc(title)+'</b><span class="sp"></span><button id="ovclose">Закрыть</button></div>'+html;
+  ov.classList.add('show');
+  document.getElementById('ovclose').onclick=()=>ov.classList.remove('show');
+}
+document.getElementById('overlay').addEventListener('click',e=>{if(e.target.id==='overlay')e.currentTarget.classList.remove('show')});
+
+// ---------- утилиты профиля ----------
+function avatarHTML(u,size){
+  if(u&&u.avatar)return '<img class="avatar" src="'+u.avatar+'" style="width:'+size+'px;height:'+size+'px">';
+  const ch=(u&&u.username?u.username[0]:'?').toUpperCase();
+  return '<div class="letter" style="width:'+size+'px;height:'+size+'px;font-size:'+Math.round(size/2)+'px">'+ch+'</div>';
+}
+function linkCopy(label,url){
+  return '<span class="row mt8"><b>'+esc(label)+'</b><a href="'+esc(url)+'" target="_blank">'+esc(url)+'</a><button class="small" data-cp="'+esc(url)+'">Копировать</button></span>';
+}
+
+// ---------- маршрутизация ----------
+const app=document.getElementById('app');
+window.addEventListener('hashchange',render);
+function route(){return (location.hash||'#/').replace(/^#/,'')}
+function go(h){location.hash=h}
+
+function render(){
+  const h=route();
+  document.body.style.overflow='';
+  if(h.startsWith('/s/')){renderSiteView(decodeURIComponent(h.slice(3)));return}
+  if(h.startsWith('/file/')){renderFileView(decodeURIComponent(h.slice(6)));return}
+  if(h.startsWith('/u/')){renderPublicProfile(decodeURIComponent(h.slice(3)));return}
+  if(h==='/login'){renderLogin();return}
+  if(h==='/'||h===''){renderLanding();return}
+  if(!me()){renderLanding();return}
+  const parts=h.slice(1).split('/');
+  renderApp(parts[0]||'home',parts[1]||'');
+}
+
+// ---------- лендинг ----------
+function renderLanding(){
+  app.innerHTML=
+  '<div class="row" style="padding:18px 24px;border-bottom:1px solid var(--border)">'+
+    '<a href="#/" style="font-size:20px;font-weight:700;color:var(--text)">Cag</a><span class="sp"></span>'+
+    '<a href="#/login">Войти</a> <button class="primary" onclick="go(\'#/login\')">Регистрация</button>'+
+  '</div>'+
+  '<div style="max-width:900px;margin:0 auto;padding:70px 20px;text-align:center" class="fx-fade">'+
+    '<h1 style="font-size:44px">Cag — платформа для анкет, файлов и сайтов</h1>'+
+    '<p class="muted" style="font-size:18px;margin:18px 0 28px">Публичная анкета, репозитории, сообщества и конструктор сайтов без программирования. Бесплатно.</p>'+
+    '<button class="primary" style="font-size:17px;padding:12px 28px" onclick="go(\'#/login\')">Создать аккаунт</button>'+
+    '<div class="row mt" style="justify-content:center;gap:30px;margin-top:50px">'+
+      '<div><b>Анкета на вкладках</b><br><span class="muted">ссылки, медиа, комментарии</span></div>'+
+      '<div><b>Файлы и репозитории</b><br><span class="muted">публично или приватно</span></div>'+
+      '<div><b>Community</b><br><span class="muted">собирайте команду и студию</span></div>'+
+      '<div><b>Конструктор сайтов</b><br><span class="muted">блоки, стили, события</span></div>'+
+    '</div>'+
+  '</div>';
+}
+
+// ---------- вход и регистрация ----------
+let regMode=false;
+function renderLogin(){
+  app.innerHTML='<div style="max-width:380px;margin:60px auto" class="panel fx-fade">'+
+    '<h2 class="mb">'+(regMode?'Регистрация':'Вход')+'</h2>'+
+    '<label>Имя пользователя</label><input id="lg_u" class="mt8"><div class="mt8"></div>'+
+    (regMode?'<label>Email</label><input id="lg_e" class="mt8"><div class="mt8"></div>':'')+
+    '<label>Пароль</label><input id="lg_p" type="password" class="mt8"><div class="mt8"></div>'+
+    '<div id="lg_err" class="muted mb" style="color:var(--red)"></div>'+
+    '<button class="primary" style="width:100%" id="lg_go">'+(regMode?'Зарегистрироваться':'Войти')+'</button>'+
+    '<div class="mt8"><button style="width:100%" id="lg_code">Войти по коду доступа</button></div>'+
+    '<p class="mt muted">'+(regMode?'Уже есть аккаунт? ':'Нет аккаунта? ')+'<a href="javascript:void(0)" id="lg_switch">'+(regMode?'Войти':'Зарегистрироваться')+'</a></p>'+
+    '<p class="mt muted"><a href="#/">На главную</a></p>'+
+  '</div>';
+  document.getElementById('lg_switch').onclick=()=>{regMode=!regMode;renderLogin()};
+  document.getElementById('lg_go').onclick=()=>{
+    const u=document.getElementById('lg_u').value.trim();
+    const p=document.getElementById('lg_p').value;
+    const err=document.getElementById('lg_err');
+    if(!u||!p){err.textContent='Заполните все поля';return}
+    if(regMode){
+      const e2=document.getElementById('lg_e').value.trim();
+      if(!e2){err.textContent='Введите email';return}
+      if(db.users.some(x=>x.username.toLowerCase()===u.toLowerCase())){err.textContent='Такое имя уже занято';return}
+      db.users.push({id:uid(),username:u,email:e2,pass:p,avatar:null,name:'',bio:'',links:[],tabs:[],files:[],repos:[],communities:[]});
+      db.session=u;save();go('#/home');
+    }else{
+      const f=db.users.find(x=>x.username.toLowerCase()===u.toLowerCase()&&x.pass===p);
+      if(!f){err.textContent='Неверное имя или пароль';return}
+      db.session=u;save();go('#/home');
+    }
+  };
+  document.getElementById('lg_code').onclick=()=>{
+    openModal('Вход по коду доступа','<p class="muted">На другом устройстве в Настройках нажмите «Показать код доступа» и скопируйте его. Вставьте код сюда.</p><textarea id="code_in" class="mt8"></textarea><button class="primary mt8" id="code_go">Войти</button>');
+    document.getElementById('code_go').onclick=()=>{
+      try{
+        const raw=decodeURIComponent(escape(atob(document.getElementById('code_in').value.trim())));
+        const data=JSON.parse(raw);
+        let u=userBy(data.username);
+        if(!u){u=data;db.users.push(u)}
+        else{Object.assign(u,data)}
+        db.session=u.username;save();document.getElementById('overlay').classList.remove('show');go('#/home');
+      }catch(e){toast('Неверный код')}
+    };
+  };
+}
+
+// ---------- каркас приложения ----------
+let searchQuery='';
+function header(){
+  return '<div class="row" style="padding:10px 20px;border-bottom:1px solid var(--border);position:relative">'+
+  '<a href="#/home" style="font-size:18px;font-weight:700;color:var(--text)">Cag</a>'+
+  '<div style="position:relative;max-width:400px;flex:1;margin:0 16px">'+
+    '<input id="search_in" placeholder="Поиск: люди, сообщества, сайты" value="'+esc(searchQuery)+'" autocomplete="off">'+
+    '<div class="searchpop" id="search_pop"></div>'+
+  '</div><span class="sp"></span>'+
+  avatarHTML(me(),28)+' <b>'+esc(me().username)+'</b> <a href="#/settings">Настройки</a> <button class="small" id="logout">Выйти</button>'+
+  '</div>';
+}
+function renderApp(view,arg){
+  const u=me();
+  app.innerHTML=header()+
+  '<div class="grid2" style="padding:20px;max-width:1150px;margin:0 auto">'+
+    '<div class="nav">'+
+      navA('home','Обзор')+
+      navA('form','Анкета')+
+      navA('files','Файлы')+
+      navA('repos','Репозитории')+
+      navA('sites','Сайты')+
+      navA('community','Community')+
+      navA('settings','Настройки')+
+    '</div>'+
+    '<div id="content"></div>'+
+  '</div>';
+  document.getElementById('logout').onclick=()=>{db.session=null;save();go('#/')};
+  const si=document.getElementById('search_in');
+  si.addEventListener('input',doSearch);
+  si.addEventListener('focus',doSearch);
+  document.addEventListener('click',function once(e){if(!e.target.closest('#search_in')&&!e.target.closest('#search_pop'))document.getElementById('search_pop').classList.remove('show')},{once:false});
+  if(view==='home')viewHome();
+  else if(view==='form')viewForm();
+  else if(view==='files')viewFiles();
+  else if(view==='repos')viewRepos();
+  else if(view==='sites'&&arg)viewBuilder(arg);
+  else if(view==='sites')viewSites();
+  else if(view==='community')viewCommunity();
+  else if(view==='settings')viewSettings();
+  else viewHome();
+  const nv=document.querySelector('.nav a[data-v="'+view+'"]');if(nv)nv.classList.add('on');
+}
+function navA(v,t){return '<a href="#/'+v+'" data-v="'+v+'">'+t+'</a>'}
+
+function doSearch(){
+  const q=document.getElementById('search_in').value.trim().toLowerCase();
+  searchQuery=q;
+  const pop=document.getElementById('search_pop');
+  if(!q){pop.classList.remove('show');return}
+  let html='';
+  db.users.filter(u=>u.username.toLowerCase().includes(q)||(u.name||'').toLowerCase().includes(q)).slice(0,5)
+    .forEach(u=>{html+='<a href="#/u/'+encodeURIComponent(u.username)+'">Пользователь: '+esc(u.username)+'</a>'});
+  db.communities.filter(c=>c.name.toLowerCase().includes(q)).slice(0,5)
+    .forEach(c=>{html+='<a href="#/community">Сообщество: '+esc(c.name)+'</a>'});
+  db.sites.filter(s=>s.published&&s.name.toLowerCase().includes(q)).slice(0,5)
+    .forEach(s=>{html+='<a href="#/s/'+encodeURIComponent(s.slug)+'">Сайт: '+esc(s.name)+'</a>'});
+  pop.innerHTML=html||'<div class="muted" style="padding:10px 12px">Ничего не найдено</div>';
+  pop.classList.add('show');
+}
+
+// ---------- Обзор ----------
+function commentsOf(username){return db.comments.filter(c=>c.to===username)}
+function viewHome(){
+  const u=me();
+  const c=commentsOf(u.username);
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb row">'+avatarHTML(u,64)+
+  '<div><h2>'+esc(u.name||u.username)+'</h2><div class="muted">@'+esc(u.username)+'</div></div>'+
+  '<span class="sp"></span><a href="#/u/'+encodeURIComponent(u.username)+'"><button>Открыть публичный профиль</button></a></div>'+
+  '<div class="panel"><b>О себе</b><p class="muted mt8">'+esc(u.bio||'Пока не заполнено. Редактируйте в разделе «Анкета».')+'</p></div>'+
+  '<div class="panel mt"><b>Комментарии к анкете ('+c.length+')</b>'+
+    (c.length?c.slice().reverse().map(x=>'<div class="mt8 panel" style="background:var(--panel2)"><div class="row"><b><a href="#/u/'+encodeURIComponent(x.by)+'">'+esc(x.by)+'</a></b><span class="muted">'+fmt(x.at)+'</span></div><div>'+esc(x.text)+'</div></div>').join(''):'<p class="muted mt8">Пока никто не комментировал</p>')+
+  '</div>'+
+  '<div class="panel mt"><b>Всего на аккаунте</b><p class="mt8 muted">Файлов: '+u.files.length+' &middot; Репозиториев: '+u.repos.length+' &middot; Сайтов: '+db.sites.filter(s=>s.owner===u.username).length+' &middot; Сообществ: '+u.communities.length+'</p></div>';
+}
+
+// ---------- Анкета ----------
+let formTab=null;
+function viewForm(){
+  const u=me();
+  if(!u.tabs.length)u.tabs.push({id:uid(),title:'Основное',text:''});
+  if(!formTab||!u.tabs.find(t=>t.id===formTab))formTab=u.tabs[0].id;
+  const t=u.tabs.find(x=>x.id===formTab);
+  const pubFiles=u.files.filter(f=>f.pub);
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb"><b>Аватарка</b><div class="row mt8">'+avatarHTML(u,80)+
+    '<div><input type="file" id="av_in" accept="image/*" style="display:none"><button onclick="document.getElementById(\'av_in\').click()">Загрузить фото</button> '+
+    (u.avatar?'<button class="danger" id="av_del">Удалить</button>':'')+'</div></div></div>'+
+  '<div class="panel mb"><b>Основное</b>'+
+    '<label class="mt">Имя</label><input id="f_name" value="'+esc(u.name)+'" class="mt8">'+
+    '<label class="mt">О себе</label><textarea id="f_bio" class="mt8">'+esc(u.bio)+'</textarea>'+
+    '<div class="mt"><b>Адресные ссылки</b></div><div id="links_list">'+
+      u.links.map((l,i)=>'<div class="row mt8"><input class="lk_l" data-i="'+i+'" value="'+esc(l.label)+'" style="max-width:180px"><input class="lk_u" data-i="'+i+'" value="'+esc(l.url)+'"><button class="small" data-cp="'+esc(l.url)+'">Копировать</button><button class="small danger" data-lkdel="'+i+'">Убрать</button></div>').join('')+
+    '</div><button class="mt8 small" id="lk_add">Добавить ссылку</button>'+
+    '<p class="muted mt8">Ссылки сохраняются автоматически. Кнопка «Копировать» кладёт адрес в буфер обмена.</p>'+
+  '</div>'+
+  '<div class="panel mb"><b>Вкладки анкеты</b><div class="row mt8">'+
+    u.tabs.map(x=>'<button class="small'+(x.id===formTab?' primary':'')+'" data-tsel="'+x.id+'">'+esc(x.title)+'</button>').join('')+
+    '<button class="small" id="t_add">Новая вкладка</button></div>'+
+    '<label class="mt">Название вкладки</label><input id="t_title" value="'+esc(t.title)+'" class="mt8">'+
+    '<label class="mt">Содержимое</label><textarea id="t_text" rows="5" class="mt8">'+esc(t.text)+'</textarea>'+
+    '<button class="small danger mt8" id="t_del">Удалить вкладку</button>'+
+  '</div>'+
+  '<div class="panel"><b>Файлы в анкете</b><p class="muted mt8">Отметьте в разделе «Файлы» галочку «Показывать в анкете» — и они появятся в публичном профиле.</p>'+
+    (pubFiles.length?pubFiles.map(f=>'<div class="row mt8">'+fileThumb(f,54)+'<div><b>'+esc(f.name)+'</b></div></div>').join(''):'<p class="muted mt8">Пока нет публичных файлов</p>')+
+  '</div>';
+  const bind=(id,fn)=>{const el=document.getElementById(id);if(el)el.addEventListener('change',fn)};
+  bind('f_name',e=>{u.name=e.target.value;save()});
+  bind('f_bio',e=>{u.bio=e.target.value;save()});
+  bind('t_title',e=>{t.title=e.target.value;save()});
+  bind('t_text',e=>{t.text=e.target.value;save()});
+  document.querySelectorAll('.lk_l').forEach(el=>el.addEventListener('change',()=>{u.links[+el.dataset.i].label=el.value;save()}));
+  document.querySelectorAll('.lk_u').forEach(el=>el.addEventListener('change',()=>{u.links[+el.dataset.i].url=el.value;save()}));
+  document.getElementById('lk_add').onclick=()=>{u.links.push({label:'Название',url:'https://'});save();viewForm()};
+  document.querySelectorAll('[data-lkdel]').forEach(el=>el.onclick=()=>{u.links.splice(+el.dataset.lkdel,1);save();viewForm()});
+  document.querySelectorAll('[data-tsel]').forEach(el=>el.onclick=()=>{formTab=el.dataset.tsel;save();viewForm()});
+  document.getElementById('t_add').onclick=()=>{const nt={id:uid(),title:'Вкладка '+(u.tabs.length+1),text:''};u.tabs.push(nt);formTab=nt.id;save();viewForm()};
+  document.getElementById('t_del').onclick=()=>{
+    if(u.tabs.length<=1){toast('Нужна хотя бы одна вкладка');return}
+    u.tabs=u.tabs.filter(x=>x.id!==formTab);formTab=u.tabs[0].id;save();viewForm();
+  };
+  const av=document.getElementById('av_in');
+  if(av)av.onchange=()=>{if(av.files[0])resizeImage(av.files[0],200,d=>{u.avatar=d;save();viewForm()})};
+  const del=document.getElementById('av_del');
+  if(del)del.onclick=()=>{u.avatar=null;save();viewForm()};
+}
+function resizeImage(file,size,cb){
+  const r=new FileReader();
+  r.onload=()=>{const img=new Image();img.onload=()=>{
+    const c=document.createElement('canvas');c.width=c.height=size;
+    const s=Math.min(img.width,img.height);
+    c.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,size,size);
+    cb(c.toDataURL('image/jpeg',.85));};img.src=r.result;};
+  r.readAsDataURL(file);
+}
+function fileThumb(f,h){
+  if(f.type&&f.type.startsWith('image/')&&f.data)return '<img class="filethumb" src="'+f.data+'" style="height:'+h+'px;width:'+h+'px;object-fit:cover">';
+  return '<div class="letter" style="width:'+h+'px;height:'+h+'px;border-radius:6px;font-size:11px">'+esc((f.name.split('.').pop()||'?').toUpperCase())+'</div>';
+}
+
+// ---------- Файлы ----------
+function viewFiles(){
+  const u=me();
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb"><b>Загрузка файлов</b><p class="muted mt8">Картинки, видео, документы. До 5 МБ на файл — ограничение прототипа.</p>'+
+  '<input type="file" id="fl_in" multiple class="mt8" style="padding:6px"></div>'+
+  '<div class="panel"><b>Мои файлы ('+u.files.length+')</b>'+
+  (u.files.length?u.files.map((f,i)=>
+    '<div class="panel mt8" style="background:var(--panel2)"><div class="row">'+
+    '<a href="#/file/'+f.id+'">'+fileThumb(f,54)+'</a>'+
+    '<div><b>'+esc(f.name)+'</b><div class="muted">'+fmt(f.at)+' &middot; '+(f.size?Math.round(f.size/1024)+' КБ':'')+'</div>'+
+    '<label class="mt8"><input type="checkbox" data-fpub="'+i+'"'+(f.pub?' checked':'')+'> Показывать в анкете</label></div>'+
+    '<span class="sp"></span><button class="small danger" data-fdel="'+i+'">Удалить</button></div></div>').join(''):'<p class="muted mt8">Пока пусто. Загрузите первый файл.</p>')+
+  '</div>';
+  const fi=document.getElementById('fl_in');
+  fi.onchange=()=>{
+    Array.from(fi.files).forEach(file=>{
+      if(file.size>5*1024*1024){toast('Файл '+file.name+' больше 5 МБ, пропущен');return}
+      const item={id:uid(),name:file.name,type:file.type,size:file.size,at:Date.now(),pub:false,data:null};
+      const r=new FileReader();
+      r.onload=()=>{item.data=r.result;u.files.push(item);save();viewFiles()};
+      r.onerror=()=>{u.files.push(item);save();viewFiles()};
+      r.readAsDataURL(file);
+    });
+  };
+  document.querySelectorAll('[data-fpub]').forEach(el=>el.addEventListener('change',()=>{u.files[+el.dataset.fpub].pub=el.checked;save()}));
+  document.querySelectorAll('[data-fdel]').forEach(el=>el.onclick=()=>{u.files.splice(+el.dataset.fdel,1);save();viewFiles()});
+}
+
+// ---------- Репозитории ----------
+function viewRepos(){
+  const u=me();
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb"><b>Новый репозиторий</b>'+
+    '<input id="r_name" placeholder="Название" class="mt8"><input id="r_desc" placeholder="Описание" class="mt8">'+
+    '<label class="mt8"><input type="checkbox" id="r_priv"> Приватный</label>'+
+    '<button class="primary mt8" id="r_go">Создать</button></div>'+
+  '<div class="panel"><b>Мои репозитории ('+u.repos.length+')</b>'+
+  (u.repos.length?u.repos.map((r,i)=>
+    '<div class="panel mt8" style="background:var(--panel2)"><div class="row"><b>'+esc(r.name)+'</b>'+
+    '<span class="pill">'+(r.priv?'приватный':'публичный')+'</span><span class="muted">Звёзды: '+r.stars.length+'</span>'+
+    '<span class="sp"></span><button class="small danger" data-rdel="'+i+'">Удалить</button></div>'+
+    '<p class="muted mt8">'+esc(r.desc||'')+'</p></div>').join(''):'<p class="muted mt8">Пока пусто</p>')+
+  '</div>';
+  document.getElementById('r_go').onclick=()=>{
+    const n=document.getElementById('r_name').value.trim();
+    if(!n){toast('Введите название');return}
+    u.repos.push({id:uid(),name:n,desc:document.getElementById('r_desc').value.trim(),priv:document.getElementById('r_priv').checked,stars:[]});
+    save();viewRepos();
+  };
+  document.querySelectorAll('[data-rdel]').forEach(el=>el.onclick=()=>{u.repos.splice(+el.dataset.rdel,1);save();viewRepos()});
+}
+
+// ---------- Community ----------
+function viewCommunity(){
+  const u=me();
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb"><b>Создать сообщество</b><p class="muted mt8">Команда, компания или студия — набирайте людей в свою анкету.</p>'+
+    '<input id="c_name" placeholder="Название" class="mt8"><textarea id="c_desc" placeholder="Чем занимаетесь" class="mt8"></textarea>'+
+    '<button class="primary mt8" id="c_go">Создать</button></div>'+
+  '<div class="panel"><b>Все сообщества ('+db.communities.length+')</b>'+
+  (db.communities.length?db.communities.map(c=>{
+    const isin=c.members.includes(u.username);
+    return '<div class="panel mt8" style="background:var(--panel2)"><div class="row"><b>'+esc(c.name)+'</b>'+
+    '<span class="muted">участников: '+c.members.length+'</span><span class="sp"></span>'+
+    (isin?'<button class="small" data-leave="'+c.id+'">Покинуть</button>':'<button class="small primary" data-join="'+c.id+'">Вступить</button>')+
+    (c.owner===u.username?'<button class="small danger" data-cdel="'+c.id+'">Расформировать</button>':'')+'</div>'+
+    '<p class="muted mt8">'+esc(c.desc||'')+'</p>'+
+    '<p class="muted mt8">Автор: <a href="#/u/'+encodeURIComponent(c.owner)+'">'+esc(c.owner)+'</a></p></div>';
+  }).join(''):'<p class="muted mt8">Пока пусто — создайте первое сообщество</p>')+
+  '</div>';
+  document.getElementById('c_go').onclick=()=>{
+    const n=document.getElementById('c_name').value.trim();
+    if(!n){toast('Введите название');return}
+    db.communities.push({id:uid(),name:n,desc:document.getElementById('c_desc').value.trim(),owner:u.username,members:[u.username],at:Date.now()});
+    u.communities.push(n);save();viewCommunity();
+  };
+  document.querySelectorAll('[data-join]').forEach(el=>el.onclick=()=>{const c=db.communities.find(x=>x.id===el.dataset.join);c.members.push(u.username);save();viewCommunity()});
+  document.querySelectorAll('[data-leave]').forEach(el=>el.onclick=()=>{const c=db.communities.find(x=>x.id===el.dataset.leave);c.members=c.members.filter(m=>m!==u.username);save();viewCommunity()});
+  document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>{db.communities=db.communities.filter(x=>x.id!==el.dataset.cdel);save();viewCommunity()});
+}
+
+// ---------- Конструктор сайтов ----------
+const BLK_NAMES={h1:'Заголовок',text:'Текст',img:'Картинка',btn:'Кнопка',hr:'Разделитель',tabs:'Вкладки'};
+function mySites(){return db.sites.filter(s=>s.owner===me().username)}
+function viewSites(){
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb"><b>Новый сайт</b><p class="muted mt8">Собирайте из блоков: текст, картинки, кнопки с событиями, вкладки. Публикация — одной кнопкой.</p>'+
+    '<input id="s_name" placeholder="Название сайта" class="mt8"><button class="primary mt8" id="s_go">Создать</button></div>'+
+  '<div class="panel"><b>Мои сайты ('+mySites().length+')</b>'+
+  (mySites().length?mySites().map(s=>
+    '<div class="panel mt8" style="background:var(--panel2)"><div class="row"><b>'+esc(s.name)+'</b>'+
+    '<span class="pill">'+(s.published?'опубликован':'черновик')+'</span><span class="sp"></span>'+
+    (s.published?'<button class="small" data-open="'+s.slug+'">Открыть</button>':'')+
+    '<a href="#/sites/'+s.id+'"><button class="small">Редактор</button></a>'+
+    '<button class="small primary" data-pub="'+s.id+'">'+(s.published?'Обновить':'Опубликовать')+'</button>'+
+    '<button class="small danger" data-sdel="'+s.id+'">Удалить</button></div></div>').join(''):'<p class="muted mt8">Пока пусто</p>')+
+  '</div>';
+  document.getElementById('s_go').onclick=()=>{
+    const n=document.getElementById('s_name').value.trim();
+    if(!n){toast('Введите название');return}
+    const s={id:uid(),owner:me().username,ownerName:me().username,name:n,slug:null,published:false,pubAt:null,blocks:[newBlock('h1'),newBlock('text')]};
+    db.sites.push(s);save();go('#/sites/'+s.id);
+  };
+  document.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>go('#/s/'+el.dataset.open));
+  document.querySelectorAll('[data-pub]').forEach(el=>el.onclick=()=>publishSite(db.sites.find(x=>x.id===el.dataset.pub)));
+  document.querySelectorAll('[data-sdel]').forEach(el=>el.onclick=()=>{db.sites=db.sites.filter(x=>x.id!==el.dataset.sdel);save();viewSites()});
+}
+function genSlug(name){
+  const base=(name.toLowerCase().replace(/[^a-zа-яё0-9]+/gi,'-').replace(/^-+|-+$/g,'')||'site').slice(0,30);
+  return base+'-'+uid().slice(0,6);
+}
+function newBlock(type){return {id:uid(),type,props:defaultProps(type)}}
+function defaultProps(t){
+  if(t==='h1'||t==='text')return {text:t==='h1'?'Заголовок':'Текст блока',size:t==='h1'?28:16,color:'#e6edf3',bg:'none',align:'left',fx:'none'};
+  if(t==='img')return {src:'',w:100,fx:'none'};
+  if(t==='btn')return {label:'Нажми меня',ev:'none',evText:'Привет!',evUrl:'https://',color:'#ffffff',bg:'#238636',align:'center',fx:'none'};
+  if(t==='tabs')return {tabs:[{title:'Вкладка 1',blocks:[]},{title:'Вкладка 2',blocks:[]}]};
+  return {};
+}
+function publishSite(site){
+  if(!site.name.trim()){toast('Укажите название сайта');return}
+  if(!site.slug)site.slug=genSlug(site.name);
+  while(db.sites.some(s=>s.slug===site.slug&&s.id!==site.id))site.slug=genSlug(site.name);
+  site.published=true;site.pubAt=Date.now();save();
+  const url=location.href.split('#')[0]+'#/s/'+encodeURIComponent(site.slug);
+  openModal('Сайт опубликован',
+    '<p>Ваш сайт доступен по ссылке:</p>'+linkCopy(site.name,url)+
+    '<p class="muted mt8">Ссылка уже работает — её увидят все пользователи Cag через поиск. В настоящей сети адрес будет вида cag.site/s/'+esc(site.slug)+' — для этого нужен сервер, сейчас ссылка живёт внутри платформы.</p>');
+  const hh=route();
+  if(hh.startsWith('/sites/'))viewBuilder(hh.split('/')[2]||s.id);
+  else if(hh.startsWith('/sites'))viewSites();
+}
+function viewBuilder(id){
+  const s=mySites().find(x=>x.id===id);
+  if(!s){viewSites();return}
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb row"><b style="font-size:17px">Редактор сайта</b>'+
+    '<input id="bs_name" value="'+esc(s.name)+'" style="max-width:260px">'+
+    '<span class="sp"></span>'+
+    (s.published?'<button class="small" data-open="'+s.slug+'">Открыть сайт</button><button class="small" data-unpub="1">Снять с публикации</button>':'')+
+    '<button class="small primary" id="bs_pub">'+(s.published?'Обновить публикацию':'Опубликовать')+'</button>'+
+    '<a href="#/sites"><button class="small">К списку</button></a></div>'+
+  '<div class="panel mb"><b>Добавить блок</b><div class="row mt8">'+
+    Object.keys(BLK_NAMES).map(t=>'<button class="small" data-add="'+t+'">+ '+BLK_NAMES[t]+'</button>').join('')+'</div></div>'+
+  '<div id="blk_list">'+s.blocks.map((b,i)=>blockEditor(b,i)).join('')+'</div>'+
+  '<div class="panel mt"><b>Предпросмотр</b><div class="site-stage" id="stage" style="background:#0d1117;border:1px solid var(--border)">'+s.blocks.map(renderBlock).join('')+'</div></div>';
+  const nm=document.getElementById('bs_name');
+  nm.addEventListener('change',()=>{s.name=nm.value;save()});
+  document.querySelectorAll('[data-add]').forEach(el=>el.onclick=()=>{s.blocks.push(newBlock(el.dataset.add));save();viewBuilder(id)});
+  document.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>go('#/s/'+el.dataset.open));
+  document.getElementById('bs_pub').onclick=()=>publishSite(s);
+  const un=document.querySelector('[data-unpub]');
+  if(un)un.onclick=()=>{s.published=false;save();viewBuilder(id)};
+  bindBlockControls(s,id);
+  bindPreviewEvents(document.getElementById('stage'));
+  renderStageTabs();
+}
+function blockEditor(b,i){
+  const p=b.props;
+  let fields='';
+  if(b.type==='h1'||b.type==='text'){
+    fields='<label>Текст</label><textarea data-p="text" rows="2">'+esc(p.text)+'</textarea>'+
+    '<div class="row mt8"><label style="max-width:110px">Размер: <input type="number" data-p="size" value="'+p.size+'" min="10" max="72" style="width:70px"></label>'+
+    colorPickers(p)+'<label>Выравнивание <select data-p="align">'+opts(['left','center','right'],p.align)+'</select></label></div>';
+  }else if(b.type==='img'){
+    fields='<label>Ссылка на картинку</label><input data-p="src" value="'+esc(p.src)+'" placeholder="https://... или загрузите файл">'+
+    '<div class="row mt8"><input type="file" accept="image/*" data-imgup="'+i+'" style="max-width:220px">'+
+    '<label>Ширина % <input type="number" data-p="w" value="'+p.w+'" min="10" max="100" style="width:70px"></label></div>';
+  }else if(b.type==='btn'){
+    fields='<div class="row"><label style="max-width:200px">Надпись <input data-p="label" value="'+esc(p.label)+'"></label>'+
+    '<label>Событие <select data-p="ev">'+opts([['none','Нет'],['modal','Показать окно'],['link','Открыть ссылку']],p.ev)+'</select></label>'+
+    (p.ev==='modal'?'<label style="max-width:240px">Текст окна <input data-p="evText" value="'+esc(p.evText)+'"></label>':'')+
+    (p.ev==='link'?'<label style="max-width:240px">Адрес <input data-p="evUrl" value="'+esc(p.evUrl)+'"></label>':'')+'</div>'+
+    '<div class="row mt8">'+colorPickers(p)+'<label>Выравнивание <select data-p="align">'+opts(['left','center','right'],p.align)+'</select></label></div>';
+  }else if(b.type==='tabs'){
+    fields=p.tabs.map((t2,ti)=>'<div class="panel" style="background:var(--panel2);margin-top:8px">'+
+      '<div class="row"><label style="max-width:200px">Вкладка '+(ti+1)+': <input data-ti="'+ti+'" data-tp="title" value="'+esc(t2.title)+'"></label>'+
+      (p.tabs.length>1?'<button class="small danger" data-tdel="'+ti+'">Убрать</button>':'')+'</div>'+
+      '<div class="row mt8">'+['h1','text','img','btn'].map(x=>'<button class="small" data-tabadd="'+ti+':'+x+'">+ '+BLK_NAMES[x]+'</button>').join('')+'</div>'+
+      t2.blocks.map((sb,si2)=>'<div class="block-editor">'+blockEditorInner(sb,i,ti,si2)+'</div>').join('')+
+    '</div>').join('');
+  }else if(b.type==='hr'){
+    fields='<p class="muted">Линия-разделитель. Настроек нет.</p>';
+  }
+  const fxRow='<div class="row mt8"><label>Эффект <select data-p="fx">'+opts([['none','Нет'],['fade','Появление'],['shadow','Тень'],['pulse','Пульсация']],p.fx)+'</select></label>'+
+    '<span class="sp"></span><button class="small danger" data-bdel="'+i+'">Удалить блок</button></div>';
+  return '<div class="block-editor"><div class="row mb"><b>'+BLK_NAMES[b.type]+'</b></div>'+fields+(b.type!=='hr'?fxRow:'')+'</div>';
+}
+function blockEditorInner(b,bi,ti,si){
+  const p=b.props;let fields='';
+  if(b.type==='h1'||b.type==='text'){
+    fields='<label>Текст</label><textarea data-p="text" data-path="'+bi+'.'+ti+'.'+si+'" rows="2">'+esc(p.text)+'</textarea>'+
+    '<div class="row mt8"><label style="max-width:110px">Размер: <input type="number" data-p="size" data-path="'+bi+'.'+ti+'.'+si+'" value="'+p.size+'" min="10" max="72" style="width:70px"></label>'+colorPickers(p)+'</div>';
+  }else if(b.type==='img'){
+    fields='<label>Ссылка на картинку</label><input data-p="src" data-path="'+bi+'.'+ti+'.'+si+'" value="'+esc(p.src)+'">';
+  }else if(b.type==='btn'){
+    fields='<div class="row"><label style="max-width:180px">Надпись <input data-p="label" data-path="'+bi+'.'+ti+'.'+si+'" value="'+esc(p.label)+'"></label>'+
+    '<label>Событие <select data-p="ev" data-path="'+bi+'.'+ti+'.'+si+'">'+opts([['none','Нет'],['modal','Показать окно'],['link','Открыть ссылку']],p.ev)+'</select></label>'+
+    (p.ev==='modal'?'<label style="max-width:200px">Текст окна <input data-p="evText" data-path="'+bi+'.'+ti+'.'+si+'" value="'+esc(p.evText)+'"></label>':'')+
+    (p.ev==='link'?'<label style="max-width:200px">Адрес <input data-p="evUrl" data-path="'+bi+'.'+ti+'.'+si+'" value="'+esc(p.evUrl)+'"></label>':'')+'</div>';
+  }
+  return '<div class="row mb"><b>'+BLK_NAMES[b.type]+'</b><span class="sp"></span><button class="small danger" data-innerdel="'+bi+'.'+ti+'.'+si+'">Удалить</button></div>'+fields;
+}
+function opts(list,cur){return list.map(v=>{const val=Array.isArray(v)?v[0]:v;const lab=Array.isArray(v)?v[1]:v;return '<option value="'+val+'"'+(cur===val?' selected':'')+'>'+lab+'</option>'}).join('')}
+function colorPickers(p){
+  return '<label>Цвет текста <input type="color" data-p="color" value="'+(p.color||'#e6edf3')+'" style="width:50px;padding:2px"></label>'+
+  '<label>Цвет фона <select data-p="bgMode">'+opts([['none','Прозрачный'],['custom','Свой']],p.bg&&p.bg!=='none'?'custom':'none')+'</select></label>'+
+  '<input type="color" data-p="bgColor" value="'+(p.bg&&p.bg!=='none'?p.bg:'#161b22')+'" style="width:50px;padding:2px;'+((!p.bg||p.bg==='none')?'visibility:hidden':'')+'">';
+}
+function bindBlockControls(s,id){
+  const refresh=()=>{viewBuilder(id)};
+  document.querySelectorAll('#blk_list [data-p]').forEach(el=>{
+    el.addEventListener('change',()=>{
+      const path=(el.dataset.path||'').split('.').filter(x=>x!=='').map(Number);
+      let target=s.blocks;
+      if(path.length===3)target=s.blocks[path[0]].props.tabs[path[1]].blocks[path[2]].props;
+      else target=s.blocks[path[0]].props;
+      let v=el.value;
+      if(el.type==='number')v=+v;
+      if(el.dataset.p==='size')v=Math.min(72,Math.max(10,+v||16));
+      if(el.dataset.p==='w')v=Math.min(100,Math.max(10,+v||100));
+      if(el.dataset.p==='bgMode')v=v==='none'?'none':target.bgColor||'#161b22';
+      if(el.dataset.p==='bgColor'){if(target.bgMode==='custom'||(target.bg&&target.bg!=='none'))v=v;else v='none'}
+      if(el.dataset.p==='bgColor'&&target.bg==='none')return;
+      target[el.dataset.p]=v;save();
+      if(el.dataset.p==='ev'||el.dataset.p==='bgMode')refresh();else renderStage();
+    });
+  });
+  document.querySelectorAll('[data-imgup]').forEach(el=>el.onchange=()=>{
+    resizeImage(el.files[0],900,d=>{s.blocks[+el.dataset.imgup].props.src=d;save();viewBuilder(id)});
+  });
+  document.querySelectorAll('[data-bdel]').forEach(el=>el.onclick=()=>{s.blocks.splice(+el.dataset.bdel,1);save();viewBuilder(id)});
+  document.querySelectorAll('[data-ti]').forEach(el=>el.addEventListener('change',()=>{const[a,b2]=el.dataset.ti.split('.').map(Number);s.blocks[a].props.tabs[b2].title=el.value;save();renderStage()}));
+  document.querySelectorAll('[data-tdel]').forEach(el=>el.onclick=()=>{const[a,b2]=el.dataset.tdel.split('.').map(Number);s.blocks[a].props.tabs.splice(b2,1);save();viewBuilder(id)});
+  document.querySelectorAll('[data-tabadd]').forEach(el=>el.onclick=()=>{const[a,b2]=el.dataset.tabadd.split(':');s.blocks[a].props.tabs[+b2].blocks.push(newBlock(b2));save();viewBuilder(id)});
+  document.querySelectorAll('[data-innerdel]').forEach(el=>el.onclick=()=>{const[a,b2,c]=el.dataset.innerdel.split('.').map(Number);s.blocks[a].props.tabs[b2].blocks.splice(c,1);save();viewBuilder(id)});
+}
+function renderStage(){viewBuilder(route().split('/')[2])}
+function fxClass(fx){return fx&&fx!=='none'?'fx-'+fx:''}
+function renderBlock(b){
+  const p=b.props;
+  const wrap=(inner,extra)=>'<div class="blk '+fxClass(p.fx)+'" '+(extra||'')+'>'+inner+'</div>';
+  if(b.type==='h1')return wrap('<div style="font-size:'+p.size+'px;font-weight:700;color:'+p.color+';background:'+(p.bg!=='none'?p.bg:'transparent')+';text-align:'+p.align+';padding:'+(p.bg!=='none'?'10px 16px':'0')+';border-radius:8px">'+esc(p.text)+'</div>');
+  if(b.type==='text')return wrap('<div style="font-size:'+p.size+'px;color:'+p.color+';background:'+(p.bg!=='none'?p.bg:'transparent')+';text-align:'+p.align+';padding:'+(p.bg!=='none'?'10px 16px':'0')+';border-radius:8px;white-space:pre-wrap">'+esc(p.text)+'</div>');
+  if(b.type==='img')return wrap(p.src?'<img src="'+esc(p.src)+'" style="width:'+p.w+'%;display:block;margin:0 auto;border-radius:8px">':'<div class="muted" style="border:1px dashed var(--border);padding:24px;text-align:center;border-radius:8px">Картинка не выбрана</div>');
+  if(b.type==='btn'){
+    const attrs=p.ev==='modal'?'data-ev="modal:'+esc(p.evText)+'"':p.ev==='link'?'data-ev="link:'+esc(p.evUrl)+'"':'';
+    return wrap('<button '+attrs+' style="font-size:16px;padding:10px 24px;color:'+p.color+';background:'+(p.bg!=='none'?p.bg:'#238636')+';border:none;border-radius:8px;'+(p.align==='center'?'display:block;margin:0 auto':'')+'">'+esc(p.label)+'</button>');
+  }
+  if(b.type==='hr')return '<hr class="sep">';
+  if(b.type==='tabs'){
+    return wrap('<div data-tabs="'+b.id+'"><div class="row">'+p.tabs.map((t2,i)=>'<button class="small tab-btn" data-tabbtn="'+b.id+'.'+i+'">'+esc(t2.title)+'</button>').join('')+'</div>'+
+      p.tabs.map((t2,i)=>'<div class="tab-pane" data-tabpane="'+b.id+'.'+i+'" style="display:'+(i===0?'block':'none')+';padding-top:10px">'+t2.blocks.map(renderBlock).join('')+'</div>').join('')+'</div>');
+  }
+  return '';
+}
+function renderStageTabs(){
+  document.querySelectorAll('.tab-btn').forEach(el=>el.onclick=()=>{
+    const [bid,idx]=el.dataset.tabbtn.split('.');
+    document.querySelectorAll('[data-tabpane^="'+bid+'."]').forEach(pn=>pn.style.display=pn.dataset.tabpane===bid+'.'+idx?'block':'none');
+  });
+}
+function bindPreviewEvents(scope){
+  scope.querySelectorAll('[data-ev]').forEach(el=>el.addEventListener('click',()=>{
+    const raw=el.dataset.ev||'';
+    const ci=raw.indexOf(':');
+    const t=ci<0?'':raw.slice(0,ci);
+    const v=ci<0?'':raw.slice(ci+1);
+    if(t==='modal')openModal('Окно сайта','<p>'+esc(v)+'</p>');
+    if(t==='link')window.open(v,'_blank');
+  }));
+}
+
+// ---------- просмотр опубликованного сайта ----------
+function renderSiteView(slug){
+  const s=db.sites.find(x=>x.slug===slug&&x.published);
+  document.body.style.overflow='';
+  if(!s){
+    app.innerHTML='<div style="max-width:600px;margin:80px auto;text-align:center" class="panel"><h2>Сайт не найден</h2><p class="muted mt8">Возможно, публикация снята или ссылка неверна.</p><p class="mt"><a href="#/">На главную</a></p></div>';
+    return;
+  }
+  const url=location.href.split('#')[0]+'#/s/'+encodeURIComponent(slug);
+  app.innerHTML=
+  '<div class="row" style="padding:10px 20px;border-bottom:1px solid var(--border)">'+
+    '<a href="#/" style="font-weight:700;color:var(--text)">Cag</a><span class="muted">/ сайт</span>'+
+    '<span class="sp"></span><a href="#/u/'+encodeURIComponent(s.owner)+'">Автор: '+esc(s.owner)+'</a>'+
+    '<button class="small" data-cp="'+esc(url)+'">Копировать ссылку</button></div>'+
+  '<div style="max-width:800px;margin:30px auto;padding:0 20px">'+
+    '<div class="panel fx-fade"><h1 style="margin-bottom:6px">'+esc(s.name)+'</h1>'+
+    '<p class="muted mb">Публикация обновлена: '+fmt(s.pubAt)+'</p></div>'+
+    '<div class="site-stage mt" style="background:#0d1117;border:1px solid var(--border)">'+s.blocks.map(renderBlock).join('')+'</div>'+
+  '</div>';
+  bindPreviewEvents(app);
+  renderStageTabs();
+}
+
+// ---------- просмотр файла ----------
+function renderFileView(id){
+  let f=null,owner=null;
+  db.users.forEach(u=>{const x=u.files.find(y=>y.id===id);if(x){f=x;owner=u}});
+  if(!f){app.innerHTML='<div class="panel" style="max-width:500px;margin:80px auto;text-align:center"><h2>Файл не найден</h2><p class="mt"><a href="#/">На главную</a></p></div>';return}
+  const url=location.href.split('#')[0]+'#/file/'+id;
+  app.innerHTML='<div class="row" style="padding:10px 20px;border-bottom:1px solid var(--border)"><a href="#/" style="font-weight:700;color:var(--text)">Cag</a><span class="muted">/ файл</span><span class="sp"></span><button class="small" data-cp="'+esc(url)+'">Копировать ссылку</button></div>'+
+  '<div class="panel" style="max-width:700px;margin:30px auto">'+
+    '<div class="row mb">'+fileThumb(f,44)+'<b>'+esc(f.name)+'</b><span class="sp"></span>'+
+    (f.data?'<a href="'+f.data+'" download="'+esc(f.name)+'"><button class="small">Скачать</button></a>':'')+'</div>'+
+    (f.type&&f.type.startsWith('image/')&&f.data?'<img class="filethumb" src="'+f.data+'">':
+     f.type&&f.type.startsWith('video/')&&f.data?'<video class="filethumb" controls src="'+f.data+'"></video>':
+     f.data?'<p class="muted">Предпросмотр недоступен, скачайте файл.</p>':'<p class="muted">Содержимое файла не сохранено (превышен лимит прототипа).</p>')+
+  '</div>';
+}
+
+// ---------- публичный профиль ----------
+function renderPublicProfile(username){
+  const u=userBy(username);
+  if(!u){app.innerHTML='<div class="panel" style="max-width:500px;margin:80px auto;text-align:center"><h2>Профиль не найден</h2><p class="mt"><a href="#/">На главную</a></p></div>';return}
+  const isSelf=me()&&me().username===u.username;
+  const cm=commentsOf(u.username);
+  const pubFiles=u.files.filter(f=>f.pub);
+  const pubs=u.repos.filter(r=>!r.priv);
+  const joined=db.communities.filter(c=>c.members.includes(u.username));
+  app.innerHTML='<div style="max-width:760px;margin:0 auto;padding:24px">'+
+    '<div class="panel mb fx-fade"><div class="row">'+avatarHTML(u,72)+
+    '<div><h2>'+esc(u.name||u.username)+'</h2><div class="muted">@'+esc(u.username)+'</div></div></div>'+
+    '<p class="mt">'+esc(u.bio||'')+'</p>'+
+    (u.links.length?u.links.map(l=>linkCopy(l.label,l.url)).join(''):'')+
+    '</div>'+
+    (u.tabs.filter(t=>t.text.trim()).length?'<div class="panel mb"><b>Анкета</b><div class="row mt8" id="ptabs">'+
+      u.tabs.filter(t=>t.text.trim()).map((t,i)=>'<button class="small tab-btn'+(i===0?' primary':'')+'" data-ptab="'+i+'">'+esc(t.title)+'</button>').join('')+'</div>'+
+      u.tabs.filter(t=>t.text.trim()).map((t,i)=>'<div class="tab-pane" data-ptabpane="'+i+'" style="display:'+(i===0?'block':'none')+';padding-top:10px;white-space:pre-wrap">'+esc(t.text)+'</div>').join('')+'</div>':'')+
+    (pubFiles.length?'<div class="panel mb"><b>Файлы и медиа</b>'+pubFiles.map(f=>
+      '<div class="panel mt8" style="background:var(--panel2)"><div class="row">'+fileThumb(f,64)+
+      (f.type&&f.type.startsWith('image/')&&f.data?'<img class="filethumb" src="'+f.data+'" style="max-height:200px">':
+       f.type&&f.type.startsWith('video/')&&f.data?'<video class="filethumb" controls style="max-height:260px" src="'+f.data+'"></video>':'<b>'+esc(f.name)+'</b>')+
+      '<span class="sp"></span><a href="#/file/'+f.id+'"><button class="small">Открыть</button></a></div></div>').join('')+'</div>':'')+
+    (pubs.length?'<div class="panel mb"><b>Публичные репозитории</b>'+pubs.map(r=>
+      '<div class="panel mt8" style="background:var(--panel2)"><div class="row"><b>'+esc(r.name)+'</b><span class="muted">'+esc(r.desc||'')+'</span><span class="sp"></span>'+
+      (isSelf?'':'<button class="small" data-star="'+u.username+'.'+r.id+'">Звезда ('+r.stars.length+')</button>')+'</div></div>').join('')+'</div>':'')+
+    (joined.length?'<div class="panel mb"><b>Сообщества</b>'+joined.map(c=>'<span class="pill" style="margin:4px">'+esc(c.name)+'</span>').join('')+'</div>':'')+
+    '<div class="panel"><b>Комментарии ('+cm.length+')</b>'+
+    cm.slice().reverse().map(x=>'<div class="panel mt8" style="background:var(--panel2)"><div class="row"><b><a href="#/u/'+encodeURIComponent(x.by)+'">'+esc(x.by)+'</a></b><span class="muted">'+fmt(x.at)+'</span></div><div>'+esc(x.text)+'</div></div>').join('')+
+    (me()&&!isSelf?'<div class="mt"><textarea id="cmt_in" placeholder="Оставить комментарий"></textarea><button class="primary mt8" id="cmt_go">Отправить</button></div>':
+     isSelf?'<p class="muted mt8">Это ваш профиль — комментарии видят здесь другие пользователи.</p>':
+     '<p class="muted mt8">Чтобы комментировать, войдите в аккаунт.</p>')+
+    '</div></div>';
+  document.querySelectorAll('[data-ptab]').forEach(el=>el.onclick=()=>{
+    const i=el.dataset.ptab;
+    document.querySelectorAll('[data-ptabpane]').forEach(pn=>pn.style.display=pn.dataset.ptabpane===i?'block':'none');
+    document.querySelectorAll('[data-ptab]').forEach(b2=>b2.classList.remove('primary'));
+    el.classList.add('primary');
+  });
+  const cg=document.getElementById('cmt_go');
+  if(cg)cg.onclick=()=>{
+    const txt=document.getElementById('cmt_in').value.trim();
+    if(!txt){toast('Введите текст');return}
+    db.comments.push({to:u.username,by:me().username,text:txt,at:Date.now()});save();renderPublicProfile(username);
+  };
+  document.querySelectorAll('[data-star]').forEach(el=>el.onclick=()=>{
+    const [un,rid]=el.dataset.star.split('.');
+    const r=userBy(un).repos.find(x=>x.id===rid);
+    if(r.stars.includes(me().username)){r.stars=r.stars.filter(x=>x!==me().username);toast('Звезда снята')}
+    else{r.stars.push(me().username);toast('Звезда поставлена')}
+    save();renderPublicProfile(username);
+  });
+}
+
+// ---------- Настройки ----------
+function viewSettings(){
+  const u=me();
+  const sites=mySites();
+  document.getElementById('content').innerHTML=
+  '<div class="panel mb"><b>Редактировать профиль</b>'+
+    '<label class="mt">Имя пользователя</label><input value="'+esc(u.username)+'" disabled class="mt8">'+
+    '<label class="mt">Имя</label><input id="st_name" value="'+esc(u.name)+'" class="mt8">'+
+    '<label class="mt">Email</label><input id="st_email" value="'+esc(u.email)+'" class="mt8">'+
+    '<label class="mt">О себе</label><textarea id="st_bio" class="mt8">'+esc(u.bio)+'</textarea>'+
+    '<button class="primary mt" id="st_save">Сохранить</button></div>'+
+  '<div class="panel mb"><b>Что у меня есть</b>'+
+    '<p class="mt8 muted">Файлов: '+u.files.length+' &middot; Репозиториев: '+u.repos.length+' &middot; Сообществ: '+u.communities.length+' &middot; Сайтов: '+sites.length+' ('+sites.filter(s=>s.published).length+' опубликовано)</p>'+
+    (sites.length?'<div class="mt8">'+sites.map(s=>'<div class="row mt8"><b>'+esc(s.name)+'</b><span class="pill">'+(s.published?'опубликован':'черновик')+'</span><a href="#/sites/'+s.id+'"><button class="small">Редактор</button></a>'+(s.published?'<button class="small" data-open="'+s.slug+'">Открыть</button>':'')+'</div>').join('')+'</div>':'')+
+    (u.files.length?'<div class="mt8">'+u.files.map(f=>'<div class="row mt8">'+fileThumb(f,32)+'<a href="#/file/'+f.id+'">'+esc(f.name)+'</a>'+(f.pub?'<span class="pill">в анкете</span>':'')+'</div>').join('')+'</div>':'')+
+  '</div>'+
+  '<div class="panel mb"><b>Код доступа</b><p class="muted mt8">Позволяет войти в этот аккаунт с другого устройства (телефон, другой ПК). Скопируйте код и вставьте его в форме «Войти по коду».</p>'+
+    '<button class="mt8" id="code_show">Показать код</button><div id="code_out" class="mt8"></div></div>'+
+  '<div class="panel"><b>Написать в поддержку</b>'+
+    '<p class="muted mt8">Обращение сохранится и его можно передать напрямую. Телефон поддержки: <a href="tel:+79138473579">+7 913 847 35 79</a></p>'+
+    '<textarea id="sup_in" placeholder="Опишите проблему" class="mt8"></textarea>'+
+    '<button class="primary mt8" id="sup_go">Отправить</button>'+
+    (db.support.filter(s=>s.from===u.username).length?'<div class="mt8">'+db.support.filter(s=>s.from===u.username).slice().reverse().map(s=>'<div class="panel" style="background:var(--panel2)"><span class="muted">'+fmt(s.at)+'</span><div>'+esc(s.text)+'</div></div>').join('')+'</div>':'')+
+  '</div>';
+  document.getElementById('st_save').onclick=()=>{
+    u.name=document.getElementById('st_name').value;u.email=document.getElementById('st_email').value;u.bio=document.getElementById('st_bio').value;save();toast('Профиль сохранён');
+  };
+  document.getElementById('code_show').onclick=()=>{
+    const payload={username:u.username,email:u.email,pass:u.pass,name:u.name,bio:u.bio,avatar:u.avatar,links:u.links,tabs:u.tabs,files:u.files,repos:u.repos,communities:u.communities};
+    const code=btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+    document.getElementById('code_out').innerHTML=linkCopy('Код доступа',code).replace(/href="[^"]*" target="_blank"/,'');
+    document.querySelector('#code_out [data-cp]').onclick=()=>copyText(code);
+  };
+  document.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>go('#/s/'+el.dataset.open));
+  document.getElementById('sup_go').onclick=()=>{
+    const t=document.getElementById('sup_in').value.trim();
+    if(!t){toast('Введите текст обращения');return}
+    db.support.push({from:u.username,text:t,at:Date.now()});save();viewSettings();toast('Обращение отправлено');
+  };
+}
+
+// ---------- делегирование копирования ----------
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-cp]');
+  if(b){copyText(b.dataset.cp);e.preventDefault()}
+});
+
+render();
+</script>
+</body>
+</html>
